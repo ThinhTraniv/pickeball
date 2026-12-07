@@ -19,3 +19,12 @@
 .roster input{width:17px;height:17px}
 .spend-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr) minmax(0,.85fr);gap:8px;align-items:center;margin:14px 0}
 .spend-grid b{font-size:.85rem;color:#425f4e}.spend-grid input{width:100%;min-width:0}.spend-grid span{font-weight:600}
+
+.panel.empty {padding:24px clamp(18px,4vw,32px)}
+.session-actions {display:flex;gap:8px;flex-wrap:wrap}
+#proofDialog {width:min(520px,calc(100% - 24px));max-height:85vh;overflow:auto;padding:22px;border:1px solid #c4d2c6;border-radius:14px;color:inherit}
+#proofDialog::backdrop {background:#14281dc4}
+#proofDialog input[type=file] {width:100%;margin:8px 0}
+.proof-row {padding:8px 0;border-top:1px solid #dae2dc;overflow-wrap:anywhere}
+.proof-row a {color:#23583b;margin-right:14px}
+.proof-row img {display:block;max-width:100%;max-height:260px;margin:8px 0}
