@@ -19,7 +19,7 @@ roster.forEach((n,i) => {
   if (!db.people.some(p => normalized(p.name) === normalized(n))) db.people.push({id:'roster-'+i,name:n});
 });
 sortPeople(db.people);
-function commit(next){try{localStorage.setItem(key,JSON.stringify(next));db=next;return true}catch{msg('Không lưu được. Kiểm tra dung lượng và quyền lưu của trình duyệt.');return false}}
+async function commit(next){if(window.sharedBook?.active())return window.sharedBook.save(next);try{localStorage.setItem(key,JSON.stringify(next));db=next;return true}catch{msg('Không lưu được. Kiểm tra dung lượng và quyền lưu của trình duyệt.');return false}}
 function msg(t){$('notice').textContent=t;if(t)$('notice').scrollIntoView({block:'nearest'})}
 const name=id=>db.people.find(p=>p.id===id)?.name||'';
 const option=(id,selected)=>'<option value="'+id+'" '+(id===selected?'selected':'')+'>'+esc(name(id))+'</option>';
@@ -27,7 +27,7 @@ const options=id=>db.people.map(p=>option(p.id,id)).join('');
 const slots=s=>Array.from({length:s.end-s.start},(_,i)=>s.start+i);
 const active=(s,k)=>Object.keys(s.play).filter(id=>s.play[id].includes(k));
 const attending=s=>db.people.map(p=>p.id).filter(id=>s.play[id]?.some(k=>k>=s.start&&k<s.end));
-function addPeople(raw){const people=db.people.slice();for(const t of raw.split(/[,;\n]/)){const n=t.trim().normalize();if(n&&!people.some(p=>normalized(p.name)===normalized(n)))people.push({id:crypto.randomUUID(),name:n})}if(people.length===db.people.length){msg('Nhập tên mới để thêm vào nhóm.');return []}const added=people.slice(db.people.length);return commit({...db,people:sortPeople(people)})?added:[]}
+async function addPeople(raw){const people=db.people.slice();for(const t of raw.split(/[,;\n]/)){const n=t.trim().normalize();if(n&&!people.some(p=>normalized(p.name)===normalized(n)))people.push({id:crypto.randomUUID(),name:n})}if(people.length===db.people.length){msg('Nhập tên mới để thêm vào nhóm.');return []}const added=people.slice(db.people.length);return await commit({...db,people:sortPeople(people)})?added:[]}
 // Round each expense once. Assign leftover đồng by largest fractional share.
 function allocate(shares,total){const parts=Object.entries(shares).map(([id,value])=>({id,n:Math.floor(value),fraction:value-Math.floor(value)}));parts.sort((a,b)=>b.fraction-a.fraction||a.id.localeCompare(b.id));let remainder=total-parts.reduce((sum,p)=>sum+p.n,0);return parts.map(p=>[p.id,p.n+(remainder-->0?1:0)])}
 function ledger(s){const due={},paid={},shares={};let raw=0;const add=(o,id,n)=>o[id]=(o[id]||0)+n;
@@ -47,9 +47,9 @@ function renderDeleted() {
  const rows=(db.deleted||[]).filter(s=>s.date===$('day').value);
  $('deleted').innerHTML=rows.length ? '<details><summary>Buổi đã xóa ('+rows.length+')</summary>'+rows.map(s=>'<div class="line"><span>'+clock(s.start)+' – '+clock(s.end)+'</span><button data-restore="'+s.id+'">Khôi phục</button></div>').join('')+'</details>' : '';
 }
-$('deleted').onclick=({target})=>{
+$('deleted').onclick=async ({target})=>{
  const session=db.deleted?.find(s=>s.id===target.dataset.restore);
- if(session && commit({...db,deleted:db.deleted.filter(s=>s.id!==session.id),sessions:[...db.sessions,session]})){renderLog();msg('Đã khôi phục buổi đánh.')}
+ if(session && await commit({...db,deleted:db.deleted.filter(s=>s.id!==session.id),sessions:[...db.sessions,session]})){renderLog();msg('Đã khôi phục buổi đánh.')}
 };
 function newDraft(){return {id:crypto.randomUUID(),date:$('day').value,start:36,end:40,play:{},rate:0,rates:{},payer:db.people[0]?.id||'',extras:[]}}
 function duration(a,b) {
@@ -79,12 +79,12 @@ function draw(){const s=draft;$('editor').hidden=!s;if(!s)return;const ids=atten
  (ids.length?'<details class="attendance"><summary>Thời gian đánh của từng người</summary><small>Bỏ chọn những nửa giờ người đó nghỉ.</small>'+ids.map(id=>'<div class="person"><b>'+esc(name(id))+'</b><div class="slots">'+ks.map(k=>'<label><input type="checkbox" data-slot="'+k+'" data-who="'+id+'" '+(s.play[id].includes(k)?'checked':'')+'>'+clock(k)+'–'+clock(k+1)+'</label>').join('')+'</div></div>').join('')+'</details>':'')+
  '<fieldset><legend>Tiền sân</legend><div class="row"><label>Giá thuê mỗi giờ (đ)<input id="rate" type="number" min="0" step="1" value="'+(s.rate||'')+'" placeholder="120000"></label><label>Người ứng tiền sân<select id="payer">'+options(s.payer)+'</select></label></div><details><summary>Giá khác theo khung giờ</summary><small>Nhập đơn giá theo giờ cho khoảng cần đổi. Ô trống dùng giá chung.</small><div class="row">'+ks.map(k=>'<label>'+clock(k)+'–'+clock(k+1)+'<input type="number" min="0" step="1" data-rate="'+k+'" value="'+(s.rates[k]??'')+'"></label>').join('')+'</div></details></fieldset>'+
  '<fieldset><legend>Khoản phát sinh</legend>'+expenseRows(s,ids)+(s.extras.length?'<h3>Khoản chia chung đã ghi</h3>':'')+s.extras.map((e,i)=>'<div class="expense" data-exp="'+i+'"><div class="row"><label>Mua gì?<input data-f="item" value="'+esc(e.item)+'" placeholder="Nước uống"></label><label>Số tiền (đ)<input type="number" data-f="amount" min="1" value="'+(e.amount||'')+'"></label><label>Người ứng<select data-f="payer">'+options(e.payer)+'</select></label><label>Ghi chú<input data-f="note" value="'+esc(e.note||'')+'"></label></div><p>Chia khoản này cho</p><div class="slots">'+ids.map(id=>'<label><input type="checkbox" data-user="'+id+'" '+(e.users.includes(id)?'checked':'')+'>'+esc(name(id))+'</label>').join('')+'</div><button data-drop="'+i+'">Bỏ khoản này</button></div>').join('')+'</fieldset><div class="row"><button class="primary" id="save">Lưu buổi đánh</button><button id="cancel">Đóng</button></div>'}
-$('editor').onsubmit=e=>{
+$('editor').onsubmit=async e=>{
  if(e.target.id!=='quickJoin')return;
  e.preventDefault();
  const names=$('joinNames').value.split(/[,;\n]/).map(normalized).filter(Boolean);
  if(!names.length)return;
- if(names.some(n=>!db.people.some(p=>normalized(p.name)===n))&&!addPeople($('joinNames').value).length)return;
+ if(names.some(n=>!db.people.some(p=>normalized(p.name)===n))&&!(await addPeople($('joinNames').value)).length)return;
  for(const person of db.people.filter(p=>names.includes(normalized(p.name)))){
    if(!attending(draft).includes(person.id))draft.play[person.id]=slots(draft);
  }
@@ -94,10 +94,10 @@ function valid(s){if(!s.date)return 'Chọn ngày đánh.';for(const k of slots(
 for(const e of s.extras)if(!e.item.trim()||!price(e.amount)||!e.amount||!e.payer||!e.users.length)return 'Mỗi khoản phát sinh cần tên món, số tiền, người ứng và người cùng chia.';return ''}
 function begin(s){draft=s;draw();msg('');$('editor').scrollIntoView({behavior:'smooth'})}
 function canClose(){return !draft||confirm('Đóng buổi đang nhập và bỏ thay đổi chưa lưu?')}
-$('new').onclick=()=>{if(canClose())begin(newDraft())};$('sessions').onclick=e=>{const deleting=db.sessions.find(s=>s.id===e.target.dataset.delete);
+$('new').onclick=()=>{if(canClose())begin(newDraft())};$('sessions').onclick=async e=>{const deleting=db.sessions.find(s=>s.id===e.target.dataset.delete);
  if(deleting){
    if(!confirm('Xóa buổi '+short(deleting.date)+' từ '+clock(deleting.start)+' đến '+clock(deleting.end)+' khỏi báo cáo?'))return;
-   if(commit({...db,sessions:db.sessions.filter(s=>s.id!==deleting.id),deleted:[...(db.deleted||[]),deleting]})){
+   if(await commit({...db,sessions:db.sessions.filter(s=>s.id!==deleting.id),deleted:[...(db.deleted||[]),deleting]})){
      if(draft?.id===deleting.id){draft=null;draw()}renderLog();msg('Đã xóa. Bạn có thể khôi phục ở mục Buổi đã xóa.');
    }
    return;
@@ -132,9 +132,9 @@ $('editor').onchange=({target:t})=>{const s=draft;if(t.dataset.time){
  draw();
  if(editingSlots)document.querySelector('.attendance')?.setAttribute('open','');
  if(t.type==='range')$(t.id).focus({preventScroll:true})};
-$('editor').onclick=({target:t})=>{const s=draft;if(t.dataset.drop!==undefined){s.extras.splice(+t.dataset.drop,1);draw()}if(t.id==='cancel'&&canClose()){draft=null;draw();msg('')}if(t.id==='save'){const err=valid(s);if(err)return msg(err);if(commit({...db,sessions:[...db.sessions.filter(a=>a.id!==s.id),s]})){draft=null;draw();renderLog();msg('Đã lưu buổi đánh.')}}};
+$('editor').onclick=async ({target:t})=>{const s=draft;if(t.dataset.drop!==undefined){s.extras.splice(+t.dataset.drop,1);draw()}if(t.id==='cancel'&&canClose()){draft=null;draw();msg('')}if(t.id==='save'){const err=valid(s);if(err)return msg(err);if(await commit({...db,sessions:[...db.sessions.filter(a=>a.id!==s.id),s]})){draft=null;draw();renderLog();msg('Đã lưu buổi đánh.')}}};
 function team(){$('members').innerHTML=db.people.map(p=>'<span class="chip">'+esc(p.name)+'</span>').join('')}
-$('addTeam').onsubmit=e=>{e.preventDefault();if(addPeople($('names').value).length){$('names').value='';msg('');team()}};
+$('addTeam').onsubmit=async e=>{e.preventDefault();if((await addPeople($('names').value)).length){$('names').value='';msg('');team()}};
 function weekly(){const day=new Date(($('weekDay').value||dateKey(new Date()))+'T12:00:00');day.setDate(day.getDate()-(day.getDay()+6)%7);const start=dateKey(day);day.setDate(day.getDate()+6);const end=dateKey(day),list=db.sessions.filter(s=>s.date>=start&&s.date<=end),due={},paid={};let total=0;for(const s of list){const l=ledger(s);total+=l.total;for(const [id,n] of Object.entries(l.due))due[id]=(due[id]||0)+n;for(const [id,n] of Object.entries(l.paid))paid[id]=(paid[id]||0)+n}return {start,end,list,due,paid,total,trans:settlements(due,paid)}}
 function report(){const w=weekly();$('export').disabled=!w.list.length;$('report').innerHTML='<div class="panel"><h2>'+short(w.start)+' – '+short(w.end)+'</h2><div class="metric">'+money(w.total)+'</div><small>Tổng chi · '+w.list.length+' buổi đánh</small></div>'+(w.list.length?'<div class="panel"><h3>Cần chuyển trong tuần</h3>'+ (w.trans.map(([a,b,n])=>'<div class="line"><span>'+esc(name(a))+' chuyển cho <b>'+esc(name(b))+'</b></span><b>'+money(n)+'</b></div>').join('')||'Các khoản đã cân bằng.')+'<button id="copy">Sao chép gửi nhóm</button></div><div class="panel"><h3>Chi tiết từng người</h3>'+db.people.filter(p=>p.id in w.due||p.id in w.paid).map(p=>'<div class="person"><b>'+esc(p.name)+'</b><div>Phần chia '+money(w.due[p.id]||0)+' · Đã ứng '+money(w.paid[p.id]||0)+'</div></div>').join('')+'</div>':'<p>Tuần này chưa có buổi đánh.</p>')}
 $('report').onclick=async e=>{if(e.target.id!=='copy')return;const w=weekly(),t=['Tiền pickleball '+short(w.start)+' – '+short(w.end),'Tổng chi '+money(w.total),...w.trans.map(([a,b,n])=>name(a)+' chuyển cho '+name(b)+' '+money(n))].join('\n');try{await navigator.clipboard.writeText(t);msg('Đã sao chép báo cáo.')}catch{prompt('Sao chép nội dung gửi nhóm',t)}};

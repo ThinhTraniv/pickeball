@@ -31,3 +31,7 @@
 .manual-time{margin-top:12px}.manual-time input{width:100%}
 .expense-note{grid-column:1/-1;padding-bottom:10px;border-bottom:1px solid #d7e0d8}
 #deleted details{margin:12px 0}#quickJoin{margin-bottom:12px}#quickJoin input{width:100%}
+#account h2{font-size:1.13rem;margin:0}#account p:empty{display:none}#account form,#manage{margin-top:14px}#manage h3{margin-top:18px}
+body[data-access="viewer"] :is(#new,[data-delete],[data-restore],[data-tab="team"],#save,#quickJoin,[data-drop]),body[data-access="viewer"] #deleted,body[data-access="viewer"] #editor input[type=file],body[data-access="viewer"] [data-proof]{display:none}
+body[data-access="pending"] :is(nav,#log,#team,#week){display:none}
+[hidden]{display:none!important}
