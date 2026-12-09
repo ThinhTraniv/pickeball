@@ -28,3 +28,6 @@
 .proof-row {padding:8px 0;border-top:1px solid #dae2dc;overflow-wrap:anywhere}
 .proof-row a {color:#23583b;margin-right:14px}
 .proof-row img {display:block;max-width:100%;max-height:260px;margin:8px 0}
+.manual-time{margin-top:12px}.manual-time input{width:100%}
+.expense-note{grid-column:1/-1;padding-bottom:10px;border-bottom:1px solid #d7e0d8}
+#deleted details{margin:12px 0}#quickJoin{margin-bottom:12px}#quickJoin input{width:100%}
