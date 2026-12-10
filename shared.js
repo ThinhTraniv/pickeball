@@ -6,6 +6,7 @@
   const adminEmail='phuocthinh8940@gmail.com';
   const accountDomain='@users.so-san.example.com';
   const loginName=email=>email.endsWith(accountDomain)?email.slice(0,-accountDomain.length):email;
+  const evidenceFeed=initEvidenceFeed(api);
   const defaults = {people:roster.map((name,i)=>({id:'roster-'+i,name})),sessions:[]};
   sortPeople(defaults.people);
   let uid=null, role='local', revision=-1, saving=false, reading=false, epoch=0;
@@ -17,6 +18,7 @@
     if(role==='viewer')document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true);
     const canView=role==='admin'||role==='viewer';
     $('ledgerUI').hidden=!canView;
+    evidenceFeed.setAccess(canView ? uid : null);
     $('accountToggle').hidden=!canView;
     $('manage').hidden=role!=='admin';
     $('changePassword').hidden=role==='change_password'||role==='pending';

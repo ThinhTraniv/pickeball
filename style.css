@@ -43,3 +43,12 @@ body:not([data-access="admin"]):not([data-access="viewer"]) #account form{displa
 #temporaryDialog::backdrop{background:#14281dc4}
 #temporaryDialog label{display:block;margin-bottom:12px}
 #membersAllowed .line{align-items:center;flex-wrap:wrap}
+nav{flex-wrap:wrap}
+#evidenceForm{display:grid;align-items:stretch}
+#evidenceForm input,#evidenceForm select,#evidenceForm textarea{width:100%}
+#evidenceForm textarea{display:block;font:inherit;color:inherit;border:1px solid #b5c4b8;border-radius:8px;padding:8px;resize:vertical}
+#evidenceForm button{justify-self:start}
+.evidence-post{overflow-wrap:anywhere}
+.evidence-post h3{margin-top:7px}
+.evidence-note{white-space:pre-wrap}
+.evidence-preview img{display:block;max-width:100%;max-height:480px;margin:12px 0;border-radius:8px}
