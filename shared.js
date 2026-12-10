@@ -3,6 +3,9 @@
   const api = supabase.createClient('https://beprgsjgwfbvldkevatl.supabase.co','sb_publishable_QPrZakOcENrT39DecFX21w_f2P39uOU',{
     auth:{storageKey:'so-san-auth-v1',storage:sessionStorage}
   });
+  const adminEmail='phuocthinh8940@gmail.com';
+  const accountDomain='@users.so-san.example.com';
+  const loginName=email=>email.endsWith(accountDomain)?email.slice(0,-accountDomain.length):email;
   const defaults = {people:roster.map((name,i)=>({id:'roster-'+i,name})),sessions:[]};
   sortPeople(defaults.people);
   let uid=null, role='local', revision=-1, saving=false, reading=false, epoch=0;
@@ -12,8 +15,17 @@
     renderLog();report();team();draw();
     document.body.dataset.access=role;
     if(role==='viewer')document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true);
+    const canView=role==='admin'||role==='viewer';
+    $('ledgerUI').hidden=!canView;
+    $('accountToggle').hidden=!canView;
     $('manage').hidden=role!=='admin';
-    $('bookMode').textContent={local:'Sổ trên thiết bị',pending:'Sổ chung · Chờ cấp quyền',viewer:'Sổ chung · Chỉ xem',admin:'Sổ chung · Quản trị viên'}[role];
+    $('changePassword').hidden=role==='change_password'||role==='pending';
+    if(!canView){
+      $('accountBody').hidden=false;
+      if($('proofDialog').open)$('proofDialog').close();
+    }
+    if(role==='change_password')$('setPassword').hidden=false;
+    $('bookMode').textContent={local:'Đăng nhập Sổ sân',pending:'Sổ chung · Kiểm tra quyền',change_password:'Đổi mật khẩu tạm',viewer:'Sổ chung · Chỉ xem',admin:'Sổ chung · Quản trị viên'}[role];
     $('storageNote').textContent=uid?'Sổ chung lưu trên Supabase. Tệp minh chứng lưu riêng trên thiết bị đã thêm.':'Dữ liệu được lưu trong trình duyệt trên thiết bị này.';
     $('importLocal').hidden=role!=='admin'||revision!==0||!localBook().sessions.length;
   }
@@ -25,8 +37,8 @@
       const {data,error}=await api.rpc('so_san_read');
       if(request!==epoch)return;
       if(error)throw error;
-      if(data.role==='pending') {
-        role='pending';revision=-1;draft=null;db=structuredClone(defaults);repaint();status('Email này chưa được duyệt để xem sổ.');return;
+      if(data.role==='pending'||data.role==='change_password') {
+        role=data.role;revision=-1;draft=null;db=structuredClone(defaults);repaint();status(role==='pending'?'Tài khoản chưa có quyền xem hoặc phiên đã hết hạn. Hãy đăng nhập lại.':'Đặt mật khẩu mới để mở sổ.');return;
       }
       if(!force&&data.role===role&&data.revision===revision)return;
       if(draft && role==='admin' && data.role===role && !force){status('Sổ đã được sửa trên thiết bị khác. Đóng buổi đang nhập để tải bản mới.');return}
@@ -36,7 +48,7 @@
     } catch {if(request===epoch){role='pending';revision=-1;db=structuredClone(defaults);draft=null;repaint();status('Chưa kết nối được sổ chung. Đang thử lại.')}} finally {reading=false}
   }
   window.sharedBook={
-    active:()=>uid!==null,
+    active:()=>true,
     async save(next) {
       if(role!=='admin'||saving||reading){msg('Chưa thể lưu. Kiểm tra quyền sửa hoặc thử lại sau khi đồng bộ.');return false}
       const request=epoch;saving=true;
@@ -48,25 +60,42 @@
       }catch{msg('Chưa lưu được lên máy chủ. Kiểm tra kết nối rồi thử lại.');return false}finally{saving=false}
     }
   };
+  async function accountAction(body) {
+    const {data,error}=await api.functions.invoke('so-san-accounts',{body});
+    if(error){
+      const info=await error.context?.json?.().catch(()=>null);
+      throw new Error(info?.error||'Không thực hiện được. Kiểm tra quyền rồi thử lại.');
+    }
+    return data;
+  }
+  function showTemporary(username,password){
+    $('temporaryUser').value=username;
+    $('temporaryPassword').value=password;
+    $('temporaryDialog').showModal();
+  }
+  $('temporaryDialog').addEventListener('close',()=>{
+    $('temporaryUser').value='';$('temporaryPassword').value='';
+  });
   async function listMembers(){
     const {data,error}=await api.rpc('so_san_members');
     if(error||role!=='admin')return;
     $('membersAllowed').replaceChildren();
     for(const {email} of data){
-      const row=document.createElement('div');row.className='line';row.append(email);
-      const button=document.createElement('button');button.textContent='Thu hồi';button.onclick=async()=>{
-        if(!confirm('Thu hồi quyền xem của '+email+'?'))return;
+      const row=document.createElement('div');row.className='line';row.append(loginName(email));
+      const reset=document.createElement('button');reset.textContent='Đặt lại mật khẩu';
+      reset.onclick=async()=>{
+        if(!confirm('Đặt lại mật khẩu và kết thúc các phiên cũ của '+loginName(email)+'?'))return;
+        reset.disabled=true;
+        try {const result=await accountAction({action:'reset',username:email});showTemporary(loginName(email),result.password)}
+        catch(error){status(error.message)}finally{reset.disabled=false}
+      };
+      const revoke=document.createElement('button');revoke.textContent='Thu hồi';
+      revoke.onclick=async()=>{
+        if(!confirm('Thu hồi quyền xem của '+loginName(email)+'?'))return;
         const {error}=await api.rpc('so_san_approve',{address:email,allow_view:false});
         if(error)status('Chưa thu hồi được quyền.');else await listMembers();
       };
-      const invite=document.createElement('button');invite.textContent='Lấy link mời';
-      invite.onclick=async()=>{
-        const {data,error}=await api.functions.invoke('so-san-invite',{body:{email}});
-        if(error||!data?.link){status('Chưa tạo được lời mời. Tài khoản đã kích hoạt có thể đăng nhập bằng mật khẩu.');return}
-        try{await navigator.clipboard.writeText(data.link);status('Đã sao chép link dùng một lần. Gửi riêng cho '+email+'.')}
-        catch{prompt('Gửi riêng link kích hoạt cho '+email,data.link)}
-      };
-      row.append(invite,button);$('membersAllowed').append(row);
+      row.append(reset,revoke);$('membersAllowed').append(row);
     }
   }
   $('accountToggle').onclick=()=>{
@@ -76,21 +105,29 @@
   };
   async function authenticate(signup){
     if(!$('loginForm').reportValidity()||!canClose())return;
-    const email=$('loginEmail').value.trim(),password=$('loginPassword').value;
+    const username=$('loginEmail').value.trim().toLowerCase(),password=$('loginPassword').value;
+    const email=username.includes('@')?username:username+accountDomain;
+    if(signup&&email!==adminEmail)return;
     if(signup&&password.length<8){status('Chọn mật khẩu có ít nhất 8 ký tự.');return}
     status('Đang kết nối…');
     const credentials={email,password};
     const {data,error}=signup?await api.auth.signUp({...credentials,options:{emailRedirectTo:location.origin+location.pathname}}):await api.auth.signInWithPassword(credentials);
-    if(error){status('Supabase: '+error.message);return}
+    if(error){status(signup?'Chưa kích hoạt được. Kiểm tra thư xác nhận hoặc đăng nhập nếu đã kích hoạt.':'Tên đăng nhập hoặc mật khẩu chưa đúng. Kiểm tra lại và thử lại.');return}
     $('loginPassword').value='';
     if(signup&&!data.session)status('Kiểm tra email xác nhận. Nếu chưa nhận được thư, liên hệ quản trị viên để cấp tài khoản.');
   }
   $('loginForm').onsubmit=e=>{e.preventDefault();authenticate(false)};
   $('signup').onclick=()=>authenticate(true);
+  $('loginEmail').oninput=()=>{$('signup').hidden=$('loginEmail').value.trim().toLowerCase()!==adminEmail};
   $('signout').onclick=async()=>{if(canClose()){const {error}=await api.auth.signOut({scope:'local'});if(error)status('Chưa đăng xuất được.')}};
-  $('approveForm').onsubmit=async e=>{
-    e.preventDefault();const {error}=await api.rpc('so_san_approve',{address:$('viewerEmail').value.trim(),allow_view:true});
-    if(error)status('Chưa duyệt được email.');else{$('viewerEmail').value='';status('Đã cấp quyền xem cho email này.');await listMembers()}
+  $('createAccount').onsubmit=async e=>{
+    e.preventDefault();
+    const username=$('newUsername').value.trim().toLowerCase();
+    const button=e.submitter;button.disabled=true;
+    try{
+      const result=await accountAction({action:'create',username});
+      $('newUsername').value='';showTemporary(username,result.password);await listMembers();
+    }catch(error){status(error.message)}finally{button.disabled=false}
   };
   $('importLocal').onclick=async()=>{
     if(role!=='admin'||revision!==0||!confirm('Đưa các buổi và chi phí trên thiết bị này vào sổ chung để email đã duyệt được xem?'))return;
@@ -101,26 +138,23 @@
     if(id===uid)return;
     uid=id;epoch++;role=id?'pending':'local';revision=-1;draft=null;
     db=id?structuredClone(defaults):localBook();
-    $('loginForm').hidden=!!id;$('signedIn').hidden=!id;$('identity').textContent=session?.user.email||'';
-    $('accountToggle').textContent=id?'Tài khoản':'Đăng nhập sổ chung';$('membersAllowed').replaceChildren();
+    $('loginForm').hidden=!!id;$('signedIn').hidden=!id;$('identity').textContent=loginName(session?.user.email||'');$('setPassword').reset();$('setPassword').hidden=true;
+    if($('temporaryDialog').open)$('temporaryDialog').close();
+    $('membersAllowed').replaceChildren();
     status('');repaint();
     if(uid)setTimeout(()=>read(true),0);
   });
   document.getElementById('sessions').addEventListener('click',()=>{if(role==='viewer')document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true)});
-  const activation=new URLSearchParams(location.hash.slice(1)).get('invite');
-  if(activation){
-    history.replaceState(null,'',location.pathname+location.search);
-    $('accountBody').hidden=false;
-    api.auth.verifyOtp({type:'invite',token_hash:activation}).then(({error})=>{
-      if(error){status('Link mời hết hạn hoặc đã được dùng. Hãy liên hệ quản trị viên.');return}
-      $('setPassword').hidden=false;$('newPassword').focus();
-    });
-  }
+  $('changePassword').onclick=()=>{$('setPassword').hidden=!$('setPassword').hidden};
   $('setPassword').onsubmit=async e=>{
     e.preventDefault();
-    const {error}=await api.auth.updateUser({password:$('newPassword').value});
-    if(error){status('Chưa lưu được mật khẩu. '+error.message);return}
-    $('newPassword').value='';$('setPassword').hidden=true;status('Đã đặt mật khẩu. Bạn có thể đăng nhập trên thiết bị khác.');
+    const button=e.submitter;button.disabled=true;
+    try{
+      await accountAction({action:'change',current:$('currentPassword').value,password:$('newPassword').value});
+      $('setPassword').reset();
+      await api.auth.signOut({scope:'local'});
+      status('Đã đổi mật khẩu. Đăng nhập lại bằng mật khẩu mới.');
+    }catch(error){status(error.message)}finally{button.disabled=false}
   };
   setInterval(()=>{if(!document.hidden)read()},10000);
   window.addEventListener('focus',()=>read());

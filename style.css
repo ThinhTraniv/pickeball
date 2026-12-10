@@ -35,3 +35,11 @@
 body[data-access="viewer"] :is(#new,[data-delete],[data-restore],[data-tab="team"],#save,#quickJoin,[data-drop]),body[data-access="viewer"] #deleted,body[data-access="viewer"] #editor input[type=file],body[data-access="viewer"] [data-proof]{display:none}
 body[data-access="pending"] :is(nav,#log,#team,#week){display:none}
 [hidden]{display:none!important}
+body:not([data-access="admin"]):not([data-access="viewer"]) .hero{display:none}
+body:not([data-access="admin"]):not([data-access="viewer"]) #account{max-width:440px;margin:clamp(24px,9vh,96px) auto;padding:clamp(20px,5vw,34px)}
+body:not([data-access="admin"]):not([data-access="viewer"]) #account form{display:grid;gap:14px}
+#account input,#temporaryDialog input{width:100%}
+#temporaryDialog{max-width:min(440px,calc(100% - 24px));padding:24px;border:1px solid #c4d2c6;border-radius:14px}
+#temporaryDialog::backdrop{background:#14281dc4}
+#temporaryDialog label{display:block;margin-bottom:12px}
+#membersAllowed .line{align-items:center;flex-wrap:wrap}
