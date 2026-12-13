@@ -9,13 +9,13 @@
   const evidenceFeed=initEvidenceFeed(api);
   const defaults = {people:roster.map((name,i)=>({id:'roster-'+i,name})),sessions:[]};
   sortPeople(defaults.people);
-  let uid=null, role='local', revision=-1, saving=false, reading=false, epoch=0;
+  let uid=null, role='local', canEdit=false, revision=-1, saving=false, reading=false, epoch=0;
   const status=t=>{$('authStatus').textContent=t};
   const localBook=()=>JSON.parse(localStorage.getItem(key))||structuredClone(defaults);
   function repaint() {
     renderLog();report();team();draw();
-    document.body.dataset.access=role;
-    if(role==='viewer')document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true);
+    document.body.dataset.access=role==='viewer'&&canEdit?'editor':role;
+    if(role==='viewer'&&!canEdit)document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true);
     const canView=role==='admin'||role==='viewer';
     $('ledgerUI').hidden=!canView;
     evidenceFeed.setAccess(canView ? uid : null);
@@ -27,7 +27,7 @@
       if($('proofDialog').open)$('proofDialog').close();
     }
     if(role==='change_password')$('setPassword').hidden=false;
-    $('bookMode').textContent={local:'Đăng nhập Sổ sân',pending:'Sổ chung · Kiểm tra quyền',change_password:'Đổi mật khẩu tạm',viewer:'Sổ chung · Chỉ xem',admin:'Sổ chung · Quản trị viên'}[role];
+    $('bookMode').textContent={local:'Đăng nhập Sổ sân',pending:'Sổ chung · Kiểm tra quyền',change_password:'Đổi mật khẩu tạm',viewer:canEdit?'Sổ chung · Có quyền sửa':'Sổ chung · Chỉ xem',admin:'Sổ chung · Quản trị viên'}[role];
     $('storageNote').textContent=uid?'Sổ chung lưu trên Supabase. Tệp minh chứng lưu riêng trên thiết bị đã thêm.':'Dữ liệu được lưu trong trình duyệt trên thiết bị này.';
     $('importLocal').hidden=role!=='admin'||revision!==0||!localBook().sessions.length;
   }
@@ -40,19 +40,20 @@
       if(request!==epoch)return;
       if(error)throw error;
       if(data.role==='pending'||data.role==='change_password') {
-        role=data.role;revision=-1;draft=null;db=structuredClone(defaults);repaint();status(role==='pending'?'Tài khoản chưa có quyền xem hoặc phiên đã hết hạn. Hãy đăng nhập lại.':'Đặt mật khẩu mới để mở sổ.');return;
+        role=data.role;canEdit=false;revision=-1;draft=null;db=structuredClone(defaults);repaint();status(role==='pending'?'Tài khoản chưa có quyền xem hoặc phiên đã hết hạn. Hãy đăng nhập lại.':'Đặt mật khẩu mới để mở sổ.');return;
       }
-      if(!force&&data.role===role&&data.revision===revision)return;
-      if(draft && role==='admin' && data.role===role && !force){status('Sổ đã được sửa trên thiết bị khác. Đóng buổi đang nhập để tải bản mới.');return}
-      role=data.role;revision=data.revision;draft=null;db=data.data||structuredClone(defaults);repaint();
-      status(role==='admin'?'Đã đồng bộ. Bạn có thể cập nhật sổ và duyệt email.':'Đã đồng bộ sổ chung.');
+      const mayEdit=data.can_edit===true||data.role==='admin';
+      if(!force&&data.role===role&&mayEdit===canEdit&&data.revision===revision)return;
+      if(draft && canEdit && mayEdit && data.role===role && !force){status('Sổ đã được sửa trên thiết bị khác. Đóng buổi đang nhập để tải bản mới.');return}
+      role=data.role;canEdit=mayEdit;revision=data.revision;draft=null;db=data.data||structuredClone(defaults);repaint();
+      status(role==='admin'?'Đã đồng bộ. Bạn có thể cập nhật sổ và quản lý tài khoản.':canEdit?'Đã đồng bộ. Bạn có thể cập nhật sổ.':'Đã đồng bộ sổ chung.');
       if(role==='admin'&&!$('accountBody').hidden)await listMembers();
-    } catch {if(request===epoch){role='pending';revision=-1;db=structuredClone(defaults);draft=null;repaint();status('Chưa kết nối được sổ chung. Đang thử lại.')}} finally {reading=false}
+    } catch {if(request===epoch){role='pending';canEdit=false;revision=-1;db=structuredClone(defaults);draft=null;repaint();status('Chưa kết nối được sổ chung. Đang thử lại.')}} finally {reading=false}
   }
   window.sharedBook={
     active:()=>true,
     async save(next) {
-      if(role!=='admin'||saving||reading){msg('Chưa thể lưu. Kiểm tra quyền sửa hoặc thử lại sau khi đồng bộ.');return false}
+      if(!canEdit||saving||reading){msg('Chưa thể lưu. Kiểm tra quyền sửa hoặc thử lại sau khi đồng bộ.');return false}
       const request=epoch;saving=true;
       try {
         const {data,error}=await api.rpc('so_san_save',{expected:revision,payload:next});
@@ -138,7 +139,7 @@
   api.auth.onAuthStateChange((event,session)=>{
     const id=session?.user.id||null;
     if(id===uid)return;
-    uid=id;epoch++;role=id?'pending':'local';revision=-1;draft=null;
+    uid=id;epoch++;role=id?'pending':'local';canEdit=false;revision=-1;draft=null;
     db=id?structuredClone(defaults):localBook();
     $('loginForm').hidden=!!id;$('signedIn').hidden=!id;$('identity').textContent=loginName(session?.user.email||'');$('setPassword').reset();$('setPassword').hidden=true;
     if($('temporaryDialog').open)$('temporaryDialog').close();
@@ -146,7 +147,7 @@
     status('');repaint();
     if(uid)setTimeout(()=>read(true),0);
   });
-  document.getElementById('sessions').addEventListener('click',()=>{if(role==='viewer')document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true)});
+  document.getElementById('sessions').addEventListener('click',()=>{if(role==='viewer'&&!canEdit)document.querySelectorAll('#editor input,#editor select').forEach(el=>el.disabled=true)});
   $('changePassword').onclick=()=>{$('setPassword').hidden=!$('setPassword').hidden};
   $('setPassword').onsubmit=async e=>{
     e.preventDefault();
